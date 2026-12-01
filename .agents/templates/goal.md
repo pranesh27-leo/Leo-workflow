@@ -23,3 +23,14 @@ stage/ after a full run" is.>
 
 ## Plans
 - plan-1.md — <what this phase delivers>
+
+## Decisions
+<!-- The decision log for this goal (.agents/skills/show-me-your-work/SKILL.md).
+     One row per decision, written when it is made. Append only: a wrong call
+     gets a new row that says "Supersedes #n".
+     Goal-level: what is in and out of scope, what Done when means.
+     Decided by: developer (with where: grill Q2, or their words) or **agent**
+     (they did not see it before it was built). Agent rows are read first. -->
+
+| # | When | Decision | Why | Evidence | Result | Decided by |
+|---|------|----------|-----|----------|--------|------------|

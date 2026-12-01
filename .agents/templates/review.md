@@ -34,8 +34,16 @@ Tests: `<command>` — <the real result, pasted, not summarised>
 
 ## Read this first
 
-<!-- The hunks in reading order, riskiest first: where the logic lives, then
-     every `default` row from the manifest, then the rest. One line each. -->
+<!-- First, every **agent** row from the Decisions tables in goal.md, the
+     plans and the tasks: the decisions the developer has not seen. They say
+     yes or no to each before the green signal. -->
+
+| Where | Decision | Why | Their yes / no |
+|-------|----------|-----|----------------|
+| `tasks/T<n>.md` #<n> | <the decision> | <the why from the row> | <yes / no> |
+
+<!-- Then the hunks in reading order, riskiest first: where the logic lives,
+     then every `default` row from the manifest, then the rest. One line each. -->
 
 | # | Hunk | What to look for | Source |
 |---|------|------------------|--------|

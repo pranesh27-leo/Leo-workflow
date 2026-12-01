@@ -18,5 +18,4 @@
 |---|------|-------|------|-----|--------|------------|
 | 1 | `<file>:<line>` | +<n>/-<n> | <T1 or -> | <why this hunk exists> | <grill / pattern `path:LINE` / default> | <what breaks> |
 
-Budget: est <n> LOC / actual <n> LOC
 Tests: `<command>` -- <paste the real output, not a claim>

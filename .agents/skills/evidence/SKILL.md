@@ -1,6 +1,6 @@
 ---
 name: evidence
-description: Mandatory on every reply that says anything about code, a repository, a function, a file, a dependency, a config, or how something in the codebase behaves. Answer only from implementation evidence read in this session; trace real execution paths; cite file:line for every claim; label every claim verified, inferred or unknown; try to refute your own answer before giving it. Never present a guess as a fact.
+description: Mandatory on every reply that says anything about code, a repository, a function, a file, a dependency, a config, or how something in the codebase behaves. Answer only from implementation evidence read in this session; trace real execution paths; cite file:line for every claim; label every claim verified, inferred or unknown, with its reason; try to refute your own answer before giving it. Never present a guess as a fact.
 ---
 
 # evidence
@@ -22,30 +22,44 @@ A plausible explanation is not an answer. An answer is what the code says.
 1. **No claim without a citation.** Every statement about what the code does
    carries a `path/to/file.ext:LINE` (or `:START-END`) that you **read in this
    session**. Paths are repo-relative and include their directory.
-2. **Every claim has a label.**
-   - **verified**: you read the lines that show it.
+2. **Every claim carries its label and its reason, written out.**
+   - **verified**: you read the lines that show it. Quote a short piece of
+     the line that shows it, 3 to 6 words, so the reader sees the proof.
    - **inferred**: reasoned from lines you read, but not shown directly.
-     Say what you inferred it from.
-   - **unknown**: you could not establish it. Say what you would need to read
-     or run to find out.
+     Write what you inferred it from: `inferred: no caller in cli/`.
+   - **unknown**: you could not establish it. Write what you would need to
+     read or run to find out: `unknown: needs a run on the board`.
 3. **Never fill a gap with a guess.** "I could not find where `X` is
    registered" is a correct answer. A plausible registration path you did not
    read is a wrong one, even when it turns out to be right.
 4. **Never cite a line you did not open.** A hook checks that every cited file
    exists and every cited line is inside it. Make one up and the reply is sent
    back, and the developer reads your reply twice.
-5. **Check before you finish.** Every repo file you name in the reply has a
-   `:LINE` beside it, written as a path that works from the session's
-   directory. For a file you changed, cite the line that shows the change.
-   Where the claim rests on one line, quote it beside the citation:
-   `src/app.js:52` `` `LOGS = WORKSPACE / "logs"` ``. The hook checks that
-   the quote is on that line. **A claim you label verified must quote**:
-   a real line number beside the wrong claim is still a wrong claim, and the
-   quote is what lets the hook tell the two apart.
-6. **Memory is not evidence.** What you remember about this library, this
+5. **Write the evidence on its own line, under the claim.** The claim is a
+   plain sentence. The line under it is the path the claim comes from, then
+   the label and reason:
+
+       1. It retries 3 times, then gives up.
+          `src/net.js:12` `MAX_RETRIES = 3` · verified
+       2. The CLI never retries.
+          `cli/run.js:40` → `src/net.js:20` · inferred: no call to retry in cli/
+       3. On Windows it may behave differently.
+          unknown: not run on Windows
+
+   When the answer is how something runs, the path is the chain the code
+   takes, one `path:LINE` per hop, joined by `→`: entry point first, the
+   line that decides last. Short paths are fine (`make_image.py:43`) when
+   the file name is unique, since the hook searches the whole project.
+   Naming a file without a claim about it ("built with `make_image.py`")
+   needs no line. The hook checks every cited line exists, and that a quote
+   is really on its line.
+6. **Status is not a code claim.** "Is it built?", "did the test pass?",
+   "where is the .elf?" are answered from what you ran, not from code. No
+   citation needed. Say what you ran in plain words.
+7. **Memory is not evidence.** What you remember about this library, this
    framework, or this repo from earlier in the session is a lead, not a fact.
    Re-read it before you state it. Versions differ; files change.
-7. **Names lie.** `validateUser` may not validate. `cache` may not cache.
+8. **Names lie.** `validateUser` may not validate. `cache` may not cache.
    Read the body, not the name.
 
 ## The method, every question
@@ -112,7 +126,7 @@ claim you cannot settle becomes **unknown**.
 
 - Every point in the answer traces back to a ledger line.
 - Lead with the direct answer to the question.
-- Put the citation **beside the claim**, not in a list at the end.
+- Put the citation at the end of **its own point**, not in a list at the end of the reply.
 - Unknowns go **in** the answer, stated plainly, with what would settle them.
 - Say how far you looked when it matters: "traced from `main()`; did not read
   the plugin loader".

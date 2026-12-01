@@ -1,11 +1,22 @@
 {
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .agents/hooks/check-decisions.js",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "node .agents/hooks/trace.js",
+            "command": "node .agents/hooks/check-decisions.js",
             "timeout": 10
           }
         ]
@@ -22,8 +33,9 @@
           },
           {
             "type": "command",
-            "command": "node .agents/hooks/budget.js",
-            "timeout": 10
+            "command": "node .agents/hooks/check-decisions.js",
+            "timeout": 10,
+            "statusMessage": "Checking the decision log"
           }
         ]
       }

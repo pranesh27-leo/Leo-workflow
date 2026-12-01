@@ -1,13 +1,28 @@
 {
   "hooks": {
-    "PostToolUse": [
+    "UserPromptSubmit": [
       {
         "hooks": [
           {
             "type": "command",
             "command": "node",
             "args": [
-              "${CLAUDE_PROJECT_DIR}/.agents/hooks/trace.js"
+              "${CLAUDE_PROJECT_DIR}/.agents/hooks/check-decisions.js"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.agents/hooks/check-decisions.js"
             ],
             "timeout": 10
           }
@@ -29,7 +44,7 @@
             "type": "command",
             "command": "node",
             "args": [
-              "${CLAUDE_PROJECT_DIR}/.agents/hooks/budget.js"
+              "${CLAUDE_PROJECT_DIR}/.agents/hooks/check-decisions.js"
             ],
             "timeout": 10
           }

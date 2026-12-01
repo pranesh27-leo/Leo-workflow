@@ -62,8 +62,24 @@ after, because that is the after-the-fact test with extra steps.
 existing suite passing is the test.
 
 **Something genuinely hard to test first** — a rendering detail, a timing
-race, a third-party integration with no sandbox. Say so, say why, write the
-test you can, and do not pretend the order was followed when it was not.
+race, a third-party integration with no sandbox, hardware on a bench. Say so,
+say why, write the test you can, and do not pretend the order was followed
+when it was not.
+
+The test you can is often not a unit test. Use the closest check that runs
+and fails before the fix: a small script, a command that reproduces it, a
+log line you assert on, a capture from the board. Run it before the change
+and after, like a test. Prefer no new test over a bad one: a test that
+mostly checks mocks, depends on timing, or needs a large setup for a small
+fix will be deleted the week after. (From pstack's `tdd`, MIT.)
+
+## What a test asserts
+
+What the code's users can see: return values, errors, state they can read
+back, what an outside system receives. Not private helpers or call order.
+Check each test against two imagined edits. Break the behavior: the test
+must fail. Change only the internals: the test must still pass.
+`.agents/skills/principle-test-behavior-not-implementation/SKILL.md`.
 
 ## Reporting it
 

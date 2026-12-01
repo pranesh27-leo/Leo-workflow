@@ -38,7 +38,13 @@ message with no review), name the stage that was skipped, then wait.
     .agents/goals/G1/tasks/T1.md     a task, with its subtasks as headings
     .agents/goals/G1/manifest.md     one row per hunk
     .agents/goals/G1/review.md       the goal checked against the result
-    .agents/goals/G1/trace.md        every tool call, written by the runtime, not by you
+
+Each goal, plan and task file ends with a `## Decisions` table: the
+decision log for that level, one row per decision, with who decided
+(`.agents/skills/show-me-your-work/SKILL.md`). It is mandatory and nobody
+asks for it: `.agents/hooks/check-decisions.js` sends back a reply that
+changed code with no new row, or created one of these files with an empty
+table. Work with no goal logs to `.agents/decisions.md`.
 
 **Ids never restart.** Goals count G1, G2, G3 across the repository. Tasks
 count T1, T2, T3 across every goal: if G1 ended at T7, G2 starts at T8. So
@@ -58,6 +64,9 @@ goal in the developer's words, then **Done when**: the observable result
 that means the goal is met. Show both to the developer and get a yes before
 the next stage. If you cannot write Done when, ask. Do not invent one.
 
+Log what is in and out of scope in the goal's `## Decisions`, and every
+answer from the grill that settles a decision, as a `developer` row.
+
 ## 2. understand
 
 Before any question and before any plan: read the code the goal touches.
@@ -68,14 +77,23 @@ the real path, check what runs around it.
   look (`.agents/tools/understand.md`). Never cite the graph.
 - With the code graph: `codebase-memory-mcp cli trace_path '<json>'`, inbound
   first.
+- Code that looks odd, or that the goal changes: read why it is that way
+  before you change it (`.agents/skills/why/SKILL.md`): `git log -L` or
+  `git log -S` on the lines, then the commit and its PR. Cite what the
+  authors wrote. Mark your own reading of it `(inferred)`.
 
 Write what you found into the goal's `## Understanding`, each line with a
-`path:LINE` and a label: verified, inferred or unknown. **Every unknown that
+`path:LINE` and its label with the reason: verified, inferred or unknown. **Every unknown that
 changes the plan becomes a question in the grill.** Do not guess past one.
 
 ## 3. grill
 
-Follow `.agents/skills/grill-me/SKILL.md` exactly. Ask about every decision
+First, in three or four lines, say in your own words what you think the
+developer wants and what problem it solves
+(`.agents/skills/in-your-own-words/SKILL.md`). Ask them to correct it. A
+goal you misread is cheaper to fix here than after the plan.
+
+Then follow `.agents/skills/grill-me/SKILL.md` exactly. Ask about every decision
 the goal leaves open and every unknown from `## Understanding`. No cap on
 questions or rounds. Stop when the developer confirms, never at a count.
 
@@ -98,7 +116,10 @@ Copy `.agents/templates/plan.md` to `.agents/goals/G<n>/plan-1.md`. A goal
 too big for one plan is split into phases: `plan-1.md`, `plan-2.md`, each
 with its own tasks, each finished before the next one starts.
 
-Show the plan to the developer and get a yes before the first task.
+Log in the plan's `## Decisions` how you split the work and why: the task
+order, a plan you rejected. Show the plan to the developer and get a yes
+before the first task. Their yes turns each row you wrote into a
+`developer` row: add one row that says so.
 
 ## 5. task
 
@@ -107,6 +128,8 @@ Copy `.agents/templates/task.md` to `.agents/goals/G<n>/tasks/T<n>.md`.
 Write **Done when** first. It is an observable condition, and both the test
 and the to-do come from it. "It works" is not one. "POST /x returns 429 after
 10 requests in 60s" is.
+
+Every decision made while building this task goes in its `## Decisions`.
 
 ## 6. subtask
 
@@ -138,12 +161,12 @@ delete it, or put it to the developer.
 After it, the done lines. Set its status in the plan and tick its to-do as
 you go.
 
-**Keep one reply under `Lines:`** (`AGENTS.md`). A task that needs more is
-two tasks: split it before you start, not after. Go over, and
-`.agents/hooks/budget.js` sends the reply back for a reading guide.
-
-Every tool call you make is written to `.agents/goals/G<n>/trace.md` by
-`.agents/hooks/trace.js`. Your ▶ and ✓ lines must agree with it.
+Each `▶ Working on` is at least one row in the task's `## Decisions`,
+written before the code: the Approach is the decision, the Rejected is the
+why. A choice you make that the developer did not see is a row with
+`Decided by: **agent**`. A choice they would notice (a value, a
+dependency, a new file, a skipped case) is not yours: ask, and log their
+answer.
 
 Build only what the task names. A wrapper, helper, new abstraction, new file
 or new dependency that the grill did not approve is **not yours to add**:
@@ -162,7 +185,7 @@ Run the commands and fill the table from their real output:
 ```sh
 git diff                 # every hunk, in full. Read this, not your memory
 git status --short       # anything new the diff does not show
-git diff --stat          # the line count, for the budget row
+git diff --stat          # the line count
 codebase-memory-mcp cli detect_changes '{}'   # if installed
 ```
 
@@ -195,16 +218,23 @@ Copy `.agents/templates/review.md` to `.agents/goals/G<n>/review.md`:
 1. Run the tests. Put their real output in the file.
 2. For the goal's Done when and every task's Done when: **met** or **not
    met**, each with the evidence (`path:LINE`, a test name, a command and
-   what it printed).
+   what it printed). Check the real thing: run it, read the actual value.
+   "It compiles", a file's timestamp, or your own earlier report is not
+   evidence (`.agents/skills/principle-prove-it-works/SKILL.md`).
 3. Findings: anything that works but not in the way the goal asked for.
    Every `-` row in the manifest is a finding.
 4. **Independent check.** Give a fresh reviewer the diff and the manifest
    path, and nothing of your reasoning: in Claude Code, the `leo-reviewer`
-   subagent (`.agents/agents/leo-reviewer.md`), which can read but not edit.
-   It checks every hunk has a row and every `pattern` source really looks
-   like its line. Put what it found under `## Independent check`. A runtime
+   subagent (`.agents/agents/leo-reviewer.md`), which can read and run but
+   not edit. It checks every hunk has a row, every `pattern` source really
+   looks like its line, every test proves behavior, and it proves by a run
+   the one fact the change is safe because of (`blast-radius`). Put what it found under `## Independent check`. A runtime
    with no subagents: say so in that section and do the pass yourself.
-5. **Read this first.** The hunks in reading order, riskiest first: where the
+5. **Read this first.** First every **agent** row from the `## Decisions`
+   tables in the goal, the plans and the tasks: decisions the developer has
+   not seen. They say yes or no to each. Before you list them, read the rows
+   against the diff: a choice in the diff with no row gets one now, marked
+   agent. Then the hunks in reading order, riskiest first: where the
    logic lives, then every `default` row, then the rest. The developer stops
    reading where the risk stops.
 6. **Your understanding.** Ask the developer two or three questions the diff

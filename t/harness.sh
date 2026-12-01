@@ -17,7 +17,7 @@ set -u
 HOME_DIR=$(cd -P "$(dirname "$0")/.." && pwd)
 LEO="$HOME_DIR/bin/leo.js"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/leo-h.XXXXXX")
-TMP=$(cd "$TMP" && pwd -P)
+TMP=$(cd "$TMP" && { pwd -W 2>/dev/null || pwd -P; })  # Git Bash: C:/..., which node reads inside JSON too
 trap 'rm -rf "$TMP"' EXIT
 pass=0; fail=0
 
@@ -42,7 +42,7 @@ for f in AGENTS.md \
          .agents/skills/grill-me/SKILL.md \
          .agents/skills/tdd/SKILL.md \
          .agents/skills/ponytail/SKILL.md \
-         .agents/skills/humanizer/SKILL.md \
+         .agents/skills/unslop/SKILL.md \
          .agents/skills/feynman/SKILL.md \
          .agents/skills/evidence/SKILL.md \
          .agents/skills/points/SKILL.md \
@@ -55,7 +55,7 @@ for f in AGENTS.md \
          .claude/skills/grill-me/SKILL.md \
          .claude/skills/tdd/SKILL.md \
          .claude/skills/ponytail/SKILL.md \
-         .claude/skills/humanizer/SKILL.md \
+         .claude/skills/unslop/SKILL.md \
          .claude/skills/feynman/SKILL.md \
          .claude/skills/evidence/SKILL.md \
          .claude/skills/points/SKILL.md \
@@ -89,7 +89,7 @@ done
 # Vendored work travels with its own licence, in its own directory. One
 # LICENSE at the top for five skills from three authors leaves a reader
 # guessing which terms cover what.
-for s in grill-me ponytail humanizer asd-ste100; do
+for s in grill-me ponytail asd-ste100 unslop bro in-your-own-words why principle-fix-root-causes principle-attack-the-premise principle-prove-it-works blast-radius principle-test-behavior-not-implementation; do
   [ -f ".agents/skills/$s/LICENSE" ] \
     && ok "$s ships the licence it is used under" \
     || bad "$s is vendored with no licence beside it"
@@ -130,7 +130,7 @@ printf '\nevery path the documents name actually exists\n'
 #
 # An earlier version of this test did not distinguish them and failed on
 # .agents/plan.md, which is correct behaviour being reported as a bug.
-products='.agents/goals'
+products='.agents/goals .agents/decisions.md'
 
 is_product() {
   for q in $products; do
@@ -175,7 +175,7 @@ for stage in goal understand grill plan task subtask build manifest review commi
 done
 
 # The mode table and the skills that exist have to be the same set.
-for skill in grill-me tdd ponytail humanizer feynman evidence points asd-ste100 replan; do
+for skill in grill-me tdd ponytail feynman evidence points asd-ste100 replan unslop bro in-your-own-words why principle-fix-root-causes principle-attack-the-premise principle-prove-it-works blast-radius principle-test-behavior-not-implementation; do
   grep -qi "$skill" "$R/AGENTS.md" \
     && ok "AGENTS.md maps $skill to modes" \
     || bad "$skill ships but AGENTS.md never says when to use it"
@@ -289,14 +289,16 @@ done
 grep -qi 'caveman' "$R/AGENTS.md" \
   && bad "AGENTS.md still names caveman" || ok "AGENTS.md no longer names caveman"
 
-# points is the one style, built from three skills, two lines a point.
+# points is the one style, built from three skills, short plain points.
 pts="$R/.agents/skills/points/SKILL.md"
-for src in feynman humanizer asd-ste100; do
+for src in feynman unslop asd-ste100; do
   grep -q "skills/$src/SKILL.md" "$pts" \
     && ok "points takes from $src" || bad "points does not say what it takes from $src"
 done
-grep -qiE 'at most two lines' "$pts" \
-  && ok "points caps a point at two lines" || bad "points has no two-line cap"
+grep -qiE 'one or two short sentences' "$pts" \
+  && ok "points caps a point at two sentences" || bad "points has no length cap"
+grep -qi 'did not watch you work' "$pts" \
+  && ok "points writes for someone who did not watch the work" || bad "points does not say who it writes for"
 
 # Contradictions found in review. Each was a sentence the file then broke.
 grep -q 'There is no third state' "$R/AGENTS.md" \
@@ -387,17 +389,21 @@ printf '\nthe vendored grill is untouched\n'
 # It is somebody else's file under his licence. Byte-for-byte or it is not
 # vendored, it is forked.
 # Vendored byte-for-byte. A size that drifts means somebody edited someone
-# else's file in place, which is a fork wearing a vendor's name.
-for pair in "ponytail 6637" "humanizer 28728" "asd-ste100 16430"; do
+# else's file in place, which is a fork wearing a vendor's name. Sizes are
+# upstream's, with LF line ends: a Windows checkout adds a CR to every line.
+for pair in "ponytail 6637" "asd-ste100 16430" \
+            "bro 267" "in-your-own-words 315" "why 551" "principle-fix-root-causes 1060" \
+            "principle-attack-the-premise 958" "principle-prove-it-works 768" \
+            "principle-test-behavior-not-implementation 1408"; do
   set -- $pair
-  n=$(wc -c < "$R/.agents/skills/$1/SKILL.md" | tr -d ' ')
+  n=$(tr -d '\r' < "$R/.agents/skills/$1/SKILL.md" | wc -c | tr -d ' ')
   [ "$n" = "$2" ] && ok "$1/SKILL.md is $2 bytes, as upstream" \
                   || bad "$1/SKILL.md is $n bytes, upstream is $2 — it has been edited"
 done
 grep -q 'Matt Pocock' "$R/.agents/skills/grill-me/LICENSE" \
   && ok "grill-me carries Matt Pocock's licence" \
   || bad "grill-me's licence is missing or wrong"
-n=$(wc -c < "$R/.agents/skills/asd-ste100/scripts/ste-lint.py" | tr -d ' ')
+n=$(tr -d '\r' < "$R/.agents/skills/asd-ste100/scripts/ste-lint.py" | wc -c | tr -d ' ')
 [ "$n" = 181763 ] && ok "ste-lint.py is 181763 bytes, as upstream" \
                  || bad "ste-lint.py is $n bytes, upstream is 181763 — it has been edited"
 grep -qi 'DietrichGebert' "$R/.agents/skills/ponytail/LICENSE" \
@@ -446,8 +452,22 @@ payload() {  # message, [session], [stop_hook_active]
   && ok "a citation to a file that does not exist is sent back" || bad "a made-up file passed"
 [ "$(verdict "$(payload 'It loops at `src/app.js:40`.')")" = BLOCK ] \
   && ok "a line past the end of the file is sent back" || bad "a line past EOF passed"
-[ "$(verdict "$(payload 'The logic lives in `src/app.js` and runs first.')")" = BLOCK ] \
-  && ok "naming a repo file with no line cited is sent back" || bad "an uncited claim about a repo file passed"
+[ "$(verdict "$(payload 'Built with `src/app.js`, the image is ready.')")" = PASS ] \
+  && ok "naming a repo file with no line is not sent back" || bad "a reply that only names a file was blocked"
+
+# Seen in real sessions: each of these was sent back while the citation was right.
+[ "$(verdict "$(payload 'Defined at `src/app.js:2`). It treats `x` as a flag.')")" = PASS ] \
+  && ok "the backtick that closes a citation is not read as the start of a quote" || bad "text after a backticked citation was checked as a quote"
+[ "$(verdict "$(payload 'See `src/app.js:2` and `src/app.js:3`.')")" = PASS ] \
+  && ok "two backticked citations joined by 'and' pass" || bad "' and ' was read as a quote"
+mkdir -p "$E/fork/src"; printf 'only\n' > "$E/fork/src/app.js"
+[ "$(verdict "$(payload 'See `app.js:3`.')")" = PASS ] \
+  && ok "a bare file name with two copies passes if the line is in one of them" || bad "two copies of a file made a real citation fail"
+mkdir -p "$E/sub/.git"
+mkdir -p "$E/pkg/sub"; printf 'a\nb\n' > "$E/pkg/sub/mod.py"
+sub_payload=$(node -e 'process.stdout.write(JSON.stringify({hook_event_name:"Stop",cwd:process.argv[1],session_id:"sub"+Date.now(),last_assistant_message:"See `pkg/sub/mod.py:2`."}))' "$E/sub")
+[ "$(verdict "$sub_payload")" = PASS ] \
+  && ok "from inside a sub-repository, a file elsewhere in the project is found" || bad "a cd into a sub-repository hid the rest of the project"
 [ "$(verdict "$(payload 'Pushed. The release is up.')")" = PASS ] \
   && ok "a reply about no code passes" || bad "a reply with no code in it was blocked"
 [ "$(verdict "$(payload 'Open http://localhost:3000 or example.com:443.')")" = PASS ] \
@@ -522,16 +542,37 @@ done
 [ "$(verdict "$(payload 'It may read the config at `src/app.js:2` (inferred)')")" = PASS ] \
   && ok "an inferred claim needs no quote" || bad "an inferred claim was asked for a quote"
 
-for f in .agents/hooks/trace.js .agents/hooks/budget.js \
-         .agents/agents/leo-reviewer.md .claude/agents/leo-reviewer.md; do
+# The reply style: a plain claim, and under it the code path, the label and
+# the reason. Each shape the skills teach must pass the hook as written.
+[ "$(verdict "$(payload 'It reads the config.
+   `src/app.js:1` → `src/app.js:2` `two` · verified')")" = PASS ] \
+  && ok "a code path chained with → and a quoted last hop passes as verified" || bad "the chained evidence line was blocked"
+[ "$(verdict "$(payload 'It is never retried.
+   `src/app.js:3` · inferred: no caller in cli/')")" = PASS ] \
+  && ok "an evidence line labelled inferred, with its reason, passes" || bad "an inferred evidence line was blocked"
+[ "$(verdict "$(payload 'It reads the config.
+   `src/app.js:2` · verified')")" = BLOCK ] \
+  && ok "an evidence line labelled verified with no quote is sent back" || bad "verified with no quote passed"
+for sk in points evidence; do
+  grep -qE 'verified.*inferred.*unknown|verified`, `inferred` or `unknown' "$R/.agents/skills/$sk/SKILL.md" \
+    && ok "$sk asks for the label verified, inferred or unknown" || bad "$sk does not ask for the label"
+done
+# The examples in points cite leo's own code. They must pass the hook
+# against this repository, or the skill teaches a citation the hook rejects.
+ex=$(sed -n '/^## Examples/,$p' "$HOME_DIR/.agents/skills/points/SKILL.md")
+exv=$(node -e 'process.stdout.write(JSON.stringify({hook_event_name:"Stop",cwd:process.argv[1],session_id:"ex"+Date.now(),last_assistant_message:process.argv[2]}))' "$HOME_DIR" "$ex" | node "$HOOK" 2>/dev/null)
+printf '%s' "$exv" | grep -q '"block"' \
+  && bad "the examples in points fail the evidence hook: $exv" || ok "the examples in points pass the evidence hook"
+
+for f in .agents/agents/leo-reviewer.md .claude/agents/leo-reviewer.md; do
   [ -f "$R/$f" ] && ok "init writes $f" || bad "init did not write $f"
 done
 for f in .claude/settings.json .codex/hooks.json; do
   node -e '
     const h = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hooks;
     const has = (ev, s) => (h[ev] || []).some((g) => g.hooks.some((x) => JSON.stringify(x).includes(s)));
-    process.exit(!h.PreToolUse && has("PostToolUse", "trace.js") && has("Stop", "budget.js") ? 0 : 1);
-  ' "$R/$f" && ok "$f registers trace and budget, and no PreToolUse guard" || bad "$f is missing a hook, or still registers a guard"
+    process.exit(has("Stop", "check-evidence.js") && has("Stop", "check-decisions.js") && has("PostToolUse", "check-decisions.js") && has("UserPromptSubmit", "check-decisions.js") && !JSON.stringify(h).match(/budget\.js|trace\.js|guard\.js/) ? 0 : 1);
+  ' "$R/$f" && ok "$f registers the evidence and decision checks, and nothing else" || bad "$f is missing a check, or registers an old hook"
 done
 
 # =========================================================================
@@ -551,35 +592,96 @@ grep -qi 'guard' "$R/AGENTS.md" \
   && bad "AGENTS.md still describes a guard" || ok "AGENTS.md no longer describes a guard"
 
 # =========================================================================
-printf '\nthe trace and the reading budget\n'
+printf '\nthe decision log\n'
 # =========================================================================
-TRACE="$R/.agents/hooks/trace.js"; BUDGET="$R/.agents/hooks/budget.js"
-T="$TMP/tr"; mkdir -p "$T/.git" "$T/.agents" "$T/src"
-printf 'Lines: 20\n' > "$T/AGENTS.md"
-sess="t$RANDOM"
-post() { node -e 'process.stdout.write(JSON.stringify({hook_event_name:"PostToolUse",cwd:process.argv[1],session_id:process.argv[2],tool_name:process.argv[3],tool_input:JSON.parse(process.argv[4]),tool_response:{type:"create"}}))' "$T" "$sess" "$1" "$2" | node "$TRACE"; }
-stop() { node -e 'process.stdout.write(JSON.stringify({hook_event_name:"Stop",cwd:process.argv[1],session_id:process.argv[2]}))' "$T" "$sess" | node "$BUDGET"; }
+# Every goal, plan and task keeps a Decisions table, with who decided. The
+# agent's own choices are marked, and the review lists them first.
+[ -e "$R/.agents/hooks/trace.js" ] && bad "trace.js still ships" || ok "trace.js is not shipped"
+for t in goal plan task; do
+  grep -q '^## Decisions' "$R/.agents/templates/$t.md" \
+    && grep -q '^| # | When | Decision | Why | Evidence | Result | Decided by |' "$R/.agents/templates/$t.md" \
+    && ok "the $t template has a Decisions table with a Decided by column" || bad "the $t template has no Decisions table"
+done
+grep -q '\*\*agent\*\*' "$R/.agents/skills/show-me-your-work/SKILL.md" \
+  && ok "show-me-your-work marks decisions the agent made without the developer" || bad "show-me-your-work has no agent mark"
+grep -q 'agent' "$R/.agents/templates/review.md" && grep -q 'Decisions' "$R/.agents/templates/review.md" \
+  && ok "the review lists the agent's decisions" || bad "the review does not list the agent's decisions"
+grep -q 'show-me-your-work' "$R/.agents/agents/leo-reviewer.md" \
+  && ok "the reviewer checks the decision log" || bad "the reviewer ignores the decision log"
+grep -q 'show-me-your-work' "$R/AGENTS.md" && grep -q 'Decisions' "$R/.agents/leo.md" \
+  && ok "AGENTS.md and leo.md use the decision log" || bad "the decision log is not wired into AGENTS.md or leo.md"
+# The log is mandatory: the hook sends back a change with no decision row.
+DEC="$R/.agents/hooks/check-decisions.js"
+D="$TMP/dec"; mkdir -p "$D/.agents/goals/G1/tasks" "$D/src"; printf '# a\n' > "$D/AGENTS.md"
+dsess="d$RANDOM"
+dh() { node -e 'process.stdout.write(JSON.stringify(Object.assign({hook_event_name:process.argv[1],cwd:process.argv[2],session_id:process.argv[3]},JSON.parse(process.argv[4]))))' "$1" "$D" "$dsess" "$2" | node "$DEC"; }
+dedit() { dh PostToolUse "$(node -e 'process.stdout.write(JSON.stringify({tool_name:process.argv[1],tool_input:{file_path:process.argv[2],new_string:process.argv[3],old_string:"x",content:process.argv[3]},tool_response:{type:process.argv[4]||"update"}}))' "$1" "$2" "$3" "${4:-}")"; }
+ROWDEV='| 1 | 10:02 | retry 3 times | API limit | `src/net.js:12` | tests pass | developer — grill Q2 |'
+ROWAGENT='| 2 | 10:20 | wait 250 ms | nothing gave a number | - | open | **agent** |'
 
-post Read "{\"file_path\":\"$T/src/a.js\"}"
-post Edit "{\"file_path\":\"$T/src/a.js\",\"old_string\":\"x\",\"new_string\":\"x\\ny\\nz\"}"
-grep -q '| 1 |.*| Read | `src/a.js`' "$T/.agents/trace.md" && grep -q '| 2 |.*| Edit | `src/a.js` | +3 −1 |' "$T/.agents/trace.md" \
-  && ok "the trace records each call in order, with the lines an edit changed" || bad "the trace is missing or wrong: $(cat "$T/.agents/trace.md" 2>/dev/null)"
-[ -z "$(stop)" ] && ok "a reply under Lines: passes" || bad "a small reply was sent back"
+[ -f "$DEC" ] && ok "init writes check-decisions.js" || bad "init did not write check-decisions.js"
+dh UserPromptSubmit '{"prompt":"fix it"}' >/dev/null
+dedit Edit "$D/src/a.js" 'x = 1'
+out=$(dh Stop '{}')
+printf '%s' "$out" | grep -q '"block"' && printf '%s' "$out" | grep -q 'src/a.js' \
+  && ok "a reply that changed code with no decision row is sent back" || bad "a change with no decision row passed: $out"
+printf '%s' "$out" | grep -q 'Decided by' && printf '%s' "$out" | grep -q 'Do not repeat' \
+  && ok "the block gives the table and asks for the rows only" || bad "the block does not say what to write"
+out=$(dh Stop '{}')
+! printf '%s' "$out" | grep -q '"block"' && printf '%s' "$out" | grep -q 'systemMessage' \
+  && ok "it sends a reply back once, then lets it through with a warning" || bad "the decision check can loop, or gives up silently"
 
-mkdir -p "$T/.agents/goals/G2" "$T/.agents/goals/G10"
-post Write "{\"file_path\":\"$T/src/big.js\",\"content\":\"$(printf 'l\\n%.0s' $(seq 30))\"}"
-grep -q 'big.js' "$T/.agents/goals/G10/trace.md" 2>/dev/null \
-  && ok "with goals open, the trace goes to the highest one (G10, not G2)" || bad "the trace went to the wrong goal"
-out=$(stop)
-printf '%s' "$out" | grep -q '"block"' && printf '%s' "$out" | grep -q 'reading guide' \
-  && ok "a reply over Lines: is sent back for a reading guide" || bad "a 30-line reply passed a 20-line budget"
-[ -z "$(stop)" ] && ok "the budget blocks once per reply, so it cannot loop" || bad "the budget blocked twice in a row"
-[ "$(printf 'not json' | node "$TRACE" >/dev/null 2>&1; echo $?)" = 0 ] \
-  && ok "the trace exits 0 on input it cannot read" || bad "the trace crashes on bad input"
+dh UserPromptSubmit '{"prompt":"next"}' >/dev/null
+dedit Edit "$D/src/a.js" 'x = 2'
+dedit Edit "$D/.agents/goals/G1/tasks/T1.md" "$ROWDEV"
+[ -z "$(dh Stop '{}')" ] && ok "a change with a developer row passes, silently" || bad "a logged change was sent back"
+
+dh UserPromptSubmit '{"prompt":"next"}' >/dev/null
+dedit Edit "$D/src/a.js" 'x = 3'
+dedit Edit "$D/.agents/goals/G1/tasks/T1.md" "$ROWAGENT"
+out=$(dh Stop '{}')
+! printf '%s' "$out" | grep -q '"block"' && printf '%s' "$out" | grep -q 'Decided without you' && printf '%s' "$out" | grep -q 'wait 250 ms' \
+  && ok "decisions made without the developer are shown to them" || bad "agent rows are not shown: $out"
+
+dh UserPromptSubmit '{"prompt":"plan it"}' >/dev/null
+printf '## Decisions\n\n| # | When | Decision | Why | Evidence | Result | Decided by |\n|---|---|---|---|---|---|---|\n' > "$D/.agents/goals/G1/plan-1.md"
+dedit Write "$D/.agents/goals/G1/plan-1.md" '## Decisions' create
+out=$(dh Stop '{}')
+printf '%s' "$out" | grep -q '"block"' && printf '%s' "$out" | grep -q 'plan-1.md' \
+  && ok "a new plan with an empty Decisions table is sent back" || bad "an empty plan log passed"
+
+dh UserPromptSubmit '{"prompt":"x"}' >/dev/null
+dedit Edit "$D/.agents/goals/G1/goal.md" 'Understanding: it reads the config'
+[ -z "$(dh Stop '{}')" ] && ok "editing only the goal's own paperwork needs no row" || bad "a paperwork edit was sent back"
+
+dh UserPromptSubmit '{"prompt":"x"}' >/dev/null
+dh PostToolUse "$(node -e 'process.stdout.write(JSON.stringify({tool_name:"shell",tool_input:{command:"apply_patch <<EOF\n*** Begin Patch\n*** Update File: src/b.py\n+y = 1\n*** End Patch\nEOF"}}))')"
+printf '%s' "$(dh Stop '{}')" | grep -q 'src/b.py' \
+  && ok "a Codex patch counts as a change" || bad "a Codex patch was not seen"
+
+rm -rf "$D/.agents/goals"
+dh UserPromptSubmit '{"prompt":"x"}' >/dev/null
+dedit Edit "$D/src/a.js" 'x = 4'
+out=$(dh Stop '{}')
+printf '%s' "$out" | grep -q '.agents/decisions.md' \
+  && ok "with no goal, it asks for the row in .agents/decisions.md" || bad "with no goal it does not say where to log"
+dh UserPromptSubmit '{"prompt":"x"}' >/dev/null
+dedit Edit "$D/src/a.js" 'x = 5'
+dedit Edit "$D/.agents/decisions.md" "$ROWDEV"
+[ -z "$(dh Stop '{}')" ] && ok "with no goal, a row in .agents/decisions.md passes" || bad "a row in .agents/decisions.md was not counted"
+[ "$(printf 'not json' | node "$DEC" >/dev/null 2>&1; echo $?)" = 0 ] \
+  && ok "the decision check exits 0 on input it cannot read" || bad "the decision check crashes on bad input"
+[ -f "$R/.agents/templates/decisions.md" ] && grep -q 'Decided by' "$R/.agents/templates/decisions.md" \
+  && ok "init ships the no-goal decisions template" || bad "the no-goal decisions template is missing"
+
+grep -qi 'trace\.md\|trace\.js' "$R/AGENTS.md" "$R/.agents/leo.md" \
+  && bad "AGENTS.md or leo.md still names the trace" || ok "no document names the trace"
+
+# The line budget is gone.
+[ -e "$R/.agents/hooks/budget.js" ] && bad "budget.js still ships" || ok "budget.js is not shipped"
+grep -qE '^ +Lines:' "$R/AGENTS.md" && bad "AGENTS.md still sets Lines:" || ok "AGENTS.md no longer sets Lines:"
 
 # The documents carry what the hooks assume.
-grep -qE '^ +Lines: +[0-9]+' "$R/AGENTS.md" \
-  && ok "AGENTS.md's session block sets Lines:" || bad "budget.js reads a Lines: that AGENTS.md never sets"
 grep -q 'Approach:' "$R/AGENTS.md" && grep -q 'Rejected:' "$R/AGENTS.md" && grep -q 'Copying:' "$R/AGENTS.md" \
   && ok "AGENTS.md asks for the decision before the code" || bad "AGENTS.md has no decision lines"
 grep -q '| Source |' "$R/.agents/templates/manifest.md" && grep -q '| Source |' "$R/.agents/leo.md" \
@@ -590,19 +692,48 @@ grep -q 'leo-reviewer' "$R/.agents/leo.md" \
   && ok "the review stage uses the fresh reviewer" || bad "leo.md never calls the reviewer"
 
 # =========================================================================
+printf '\nthe pstack skills\n'
+# =========================================================================
+for s in unslop bro in-your-own-words why principle-fix-root-causes principle-attack-the-premise principle-prove-it-works blast-radius principle-test-behavior-not-implementation show-me-your-work; do
+  [ -f "$R/.claude/skills/$s/SKILL.md" ] && ok "init writes .claude/skills/$s" || bad "init did not write .claude/skills/$s"
+  grep -q 'Lauren Tan' "$R/.agents/skills/$s/LICENSE" 2>/dev/null \
+    && ok "$s carries pstack's licence" || bad "$s has no pstack licence beside it"
+done
+[ -e "$R/.agents/skills/humanizer" ] && bad "humanizer still ships after unslop replaced it" || ok "humanizer is not shipped"
+grep -qi 'humanizer' "$R/AGENTS.md" && bad "AGENTS.md still names humanizer" || ok "AGENTS.md no longer names humanizer"
+grep -q 'One hedge at most' "$R/.agents/skills/unslop/SKILL.md" \
+  && bad "unslop still caps hedges, against STE" || ok "unslop keeps every hedge"
+grep -qi 'adapted' "$R/.agents/skills/unslop/SKILL.md" && grep -qi 'adapted' "$R/.agents/skills/blast-radius/SKILL.md" \
+  && ok "the two edited pstack skills say they are adapted" || bad "an edited pstack skill does not say it was changed"
+grep -E '^[0-9]+\.' "$R/.agents/skills/blast-radius/SKILL.md" | grep -q 'arena' \
+  && bad "blast-radius still sends the agent to arena, which leo does not ship" || ok "blast-radius names no skill leo lacks"
+rv="$R/.agents/agents/leo-reviewer.md"
+grep -q '^tools:.*Bash' "$rv" && grep -q 'never change the repository' "$rv" \
+  && ok "the reviewer can run code but is told never to change the repository" || bad "the reviewer cannot run code, or may edit"
+grep -q 'blast-radius' "$rv" && grep -q 'principle-test-behavior-not-implementation' "$rv" \
+  && ok "the reviewer checks blast radius and test behavior" || bad "the reviewer misses blast radius or test behavior"
+for pair in "in-your-own-words grill" "why understand" "principle-prove-it-works review"; do
+  set -- $pair
+  grep -q "skills/$1/SKILL.md" "$R/.agents/leo.md" \
+    && ok "leo.md uses $1 in the $2 stage" || bad "leo.md never uses $1"
+done
+grep -E '^\| \*\*debugging\*\*' "$R/AGENTS.md" | grep -q '| ON | on request | on request | on request |' \
+  && ok "root cause is ON in debugging mode" || bad "root cause is not ON in debugging"
+
+# =========================================================================
 printf '\nwhat npm would ship\n'
 # =========================================================================
 cd "$HOME_DIR"
 listing=$(npm pack --dry-run 2>&1 || true)
 for f in bin/leo.js .agents/AGENTS.md .agents/leo.md \
-         .agents/skills/grill-me/SKILL.md .agents/skills/humanizer/SKILL.md \
+         .agents/skills/grill-me/SKILL.md .agents/skills/unslop/SKILL.md \
          .agents/skills/ponytail/LICENSE .agents/tools/rtk.md; do
   printf '%s' "$listing" | grep -q "$f" \
     && ok "npm ships $f" \
     || bad "npm would drop $f"
 done
 v=$(node -e 'console.log(require("./package.json").version)')
-[ "$v" = "$(cat VERSION | tr -d ' \n')" ] \
+[ "$v" = "$(cat VERSION | tr -d ' \r\n')" ] \
   && ok "package.json and VERSION agree ($v)" \
   || bad "package.json says $v, VERSION says $(cat VERSION)"
 

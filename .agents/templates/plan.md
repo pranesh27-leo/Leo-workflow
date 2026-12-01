@@ -31,11 +31,19 @@ Each task file is `tasks/T<n>.md` beside this plan.
      A deferral with no reason is indistinguishable from a task somebody
      forgot, which is the whole point of writing it here. -->
 
-## Budget
-est: <n> LOC
-
 ## Change log
 <!-- Every change made after the developer approved this plan. One line each:
      - 2026-11-22 — dropped T4, added T9 — <why, in the developer's words>
        (grilled: see goal.md ## Grill, 2026-11-22)
      A plan changed with no entry here is a plan nobody can review. -->
+
+## Decisions
+<!-- The decision log for this plan (.agents/skills/show-me-your-work/SKILL.md).
+     One row per decision, written when it is made. Append only: a wrong call
+     gets a new row that says "Supersedes #n".
+     Plan-level: how the work is split into tasks, their order, a plan rejected.
+     Decided by: developer (with where: grill Q2, or their words) or **agent**
+     (they did not see it before it was built). Agent rows are read first. -->
+
+| # | When | Decision | Why | Evidence | Result | Decided by |
+|---|------|----------|-----|----------|--------|------------|

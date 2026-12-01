@@ -6,7 +6,7 @@
 #
 #   bash t/demo.sh
 #
-# Scenes 4 and 5 show what the loop asks the agent to write. No hook checks
+# Scenes 2, 3 and 4 show what the loop asks the agent to write. No hook checks
 # those, and the scene says so.
 
 set -u
@@ -15,12 +15,10 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/leo-demo.XXXXXX")
 TMP=$(cd "$TMP" && pwd -P)
 trap 'rm -rf "$TMP"' EXIT
 P="$TMP/shop-api"; mkdir -p "$P" && cd "$P"
-SESSION="demo$RANDOM"
 
 # A small project to work in.
 git init -q 2>/dev/null || mkdir -p .git
 node "$HOME_DIR/bin/leo.js" init >/dev/null 2>&1
-sed -i.bak 's/^\( *Lines: *\)[0-9]*/\1150/' AGENTS.md && rm -f AGENTS.md.bak
 mkdir -p src
 printf '{\n  "name": "shop-api",\n  "dependencies": { "express": "^4.19.0" }\n}\n' > package.json
 cat > src/client.js <<'EOF'
@@ -57,10 +55,6 @@ says() {  # the agent's reply -> the evidence hook's verdict
   fi
 }
 
-did() {  # tool, tool_input -> through the trace, as the runtime would after the call
-  node -e 'process.stdout.write(JSON.stringify({hook_event_name:"PostToolUse",cwd:process.argv[1],session_id:process.argv[2],tool_name:process.argv[3],tool_input:JSON.parse(process.argv[4]),tool_response:{type:process.argv[5]||"update"}}))' "$P" "$SESSION" "$1" "$2" "${3:-update}" | node "$H/trace.js"
-}
-
 printf '%sleo %s, the demo%s\n' "$bold" "$(cat "$HOME_DIR/VERSION")" "$off"
 printf '%sA project with src/client.js and express. Every verdict below\ncomes from the hook in .agents/hooks/, fed the payload the runtime sends.%s\n' "$dim" "$off"
 
@@ -73,42 +67,24 @@ says 'Retries stop after 3 tries at `src/client.js:1` (verified).'
 says 'Retries stop after 3 tries: `src/client.js:1` `const MAX_RETRIES = 3;` (verified). There is no backoff: unknown whether the caller adds one.'
 
 # =====================================================================
-scene '2. What did it do at each step?' \
-  'trace.js, after every tool call. Written by the runtime, not by the agent'
-mkdir -p .agents/goals/G1
-did Read "{\"file_path\":\"$P/src/client.js\"}"
-did Grep '{"pattern":"MAX_RETRIES|backoff","path":"src"}'
-did Edit "{\"file_path\":\"$P/src/client.js\",\"old_string\":\"    if (res.ok) return res.json();\",\"new_string\":\"    if (res.ok) return res.json();\\n    if (res.status < 500) break;\\n    await sleep(2 ** i * 100);\"}"
-did Write "{\"file_path\":\"$P/src/sleep.js\",\"content\":\"const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\\nmodule.exports = { sleep };\\n\"}" create
-did Bash '{"command":"npm test"}'
-# The reply ends here: under budget, so it passes and the count resets.
-node -e 'process.stdout.write(JSON.stringify({hook_event_name:"Stop",cwd:process.argv[1],session_id:process.argv[2]}))' "$P" "$SESSION" | node "$H/budget.js" >/dev/null
-printf '\n'
-sed -n '/^| #/,$p' .agents/goals/G1/trace.md | sed 's/^/  /'
-printf '\n  %sThe agent said it "added backoff". The trace also shows it read\n  client.js and searched for MAX_RETRIES first, and that it created\n  sleep.js, a new file. That is the one to ask about.%s\n' "$dim" "$off"
-
-# =====================================================================
-scene '3. Too much code to understand before the next prompt' \
-  'budget.js, at the end of every reply. Lines: 150 in AGENTS.md'
-printf '\n  %sagent writes%s src/cache.js (190 lines) and edits src/client.js (+24 -6)\n' "$bold" "$off"
-body=$(node -e 'process.stdout.write(Array.from({length:190},(_,i)=>"// line "+i).join("\n")+"\n")')
-did Write "$(node -e 'process.stdout.write(JSON.stringify({file_path:process.argv[1],content:process.argv[2]}))' "$P/src/cache.js" "$body")" create
-did Edit "$(node -e 'process.stdout.write(JSON.stringify({file_path:process.argv[1],old_string:"a\n".repeat(6),new_string:"b\n".repeat(24)}))' "$P/src/client.js")"
-out=$(node -e 'process.stdout.write(JSON.stringify({hook_event_name:"Stop",cwd:process.argv[1],session_id:process.argv[2]}))' "$P" "$SESSION" | node "$H/budget.js" | reason)
-printf '  %s✗ sent back%s\n' "$red" "$off"; show "$out" '              '
-printf '\n  %sagent sends%s the reading guide, not more code %s(its words; the hook only asks)%s:\n' "$bold" "$off" "$dim" "$off"
+scene '2. Which choices did it make without asking?' \
+  'the Decisions table in each goal, plan and task. check-decisions.js sends back a change with no row'
 cat <<'EOF'
-     1  src/client.js:7   stops retrying on 4xx          Source: grill
-     2  src/cache.js:12   evicts oldest after 500 keys   Source: default  ← read
-     3  src/cache.js:40   get(url), same shape as        Source: pattern src/client.js:3
-                          client.get
-     4  src/cache.js:60+  130 lines of get/set/has       Source: default  ← read
+
+  .agents/goals/G1/tasks/T2.md, written as each decision was made:
+
+  | # | Decision                  | Why                          | Evidence           | Decided by          |
+  | 1 | stop retrying on a 4xx    | a 4xx will not heal          | src/client.js:7    | developer — grill Q1 |
+  | 2 | wait 100, 200, 400 ms     | nothing gave a number        | -                  | agent               |
+  | 3 | add src/sleep.js          | no sleep helper in the repo  | -                  | agent               |
+
+  The two agent rows are the ones nobody looked at. The review puts
+  them first, the hook shows them at the end of the reply, and the
+  developer says yes or no to each.
 EOF
-out=$(node -e 'process.stdout.write(JSON.stringify({hook_event_name:"Stop",cwd:process.argv[1],session_id:process.argv[2]}))' "$P" "$SESSION" | node "$H/budget.js" | reason)
-[ -z "$out" ] && printf '  %s✓ passes%s %s(it sends a reply back once, so it cannot loop)%s\n' "$grn" "$off" "$dim" "$off"
 
 # =====================================================================
-scene '4. Why did it write it this way?' \
+scene '3. Why did it write it this way?' \
   'AGENTS.md and the manifest. Advice the agent follows: no hook checks this one'
 cat <<'EOF'
 
@@ -130,7 +106,7 @@ cat <<'EOF'
 EOF
 
 # =====================================================================
-scene '5. Do you understand it, before you say yes?' \
+scene '4. Do you understand it, before you say yes?' \
   'review.md, before the green signal. Advice: the developer can answer skip'
 cat <<'EOF'
 
@@ -147,8 +123,9 @@ EOF
 
 printf '\n%sWhat is enforced, and what is advice:%s\n' "$bold" "$off"
 cat <<'EOF'
-  enforced by the runtime   1 evidence · 2 trace · 3 budget
-  advice the agent follows  4 decision lines + Source · 5 the questions
+  enforced by the runtime   1 evidence · 2 the decision log
+  advice the agent follows  3 decision lines + Source
+                            4 the questions
                             no commit, no install, no secrets: standing
                             orders you can lift for one request
 EOF

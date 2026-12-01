@@ -6,15 +6,18 @@
 //
 // AGENTS.md tells the agent to cite file:line for every claim about the code.
 // That is advice, and advice is what fails on a busy turn. This checks the
-// two parts of it a program can check, and sends the reply back if either
-// fails:
+// parts of it a program can check, and sends the reply back if one fails:
 //
 //   1. every cited path:line names a file that exists, at a line inside it
-//   2. a reply that names a file in this repository cites at least one line
-//   3. a claim marked verified quotes its line, and the quote is on it
+//   2. a quote right after a citation is really on those lines
+//   3. a claim marked verified quotes its line
 //
 // It cannot check that a claim is TRUE. It checks that the evidence the
 // claim points at is real, which is what a fabricated explanation lacks.
+//
+// It does NOT send a reply back for naming a file without a line. "Built with
+// make_image.py" is not a claim about what the code does, and blocking it made
+// the agent send a second reply that only added a citation nobody needed.
 //
 // Node and the standard library only: no shell, no subprocess per file. On
 // Windows that is the difference between instant and minutes.
@@ -30,7 +33,7 @@ const MAX_BLOCKS = 2;
 
 const EXT = 'js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|php|' +
   'scala|sh|bash|zsh|ps1|lua|dart|ex|exs|erl|clj|vue|svelte|sql|json|jsonc|toml|yaml|yml|' +
-  'ini|cfg|conf|xml|html|css|scss|md|mdx|txt|gradle|tf|proto|graphql|env|lock';
+  'ini|cfg|conf|xml|html|css|scss|md|mdx|txt|gradle|tf|proto|graphql|env|lock|overlay|dts|dtsi|ld|cmake|mk';
 // A path, then :LINE or :START-END. Separators are / or \\ (Windows), and
 // the path may be absolute (/x, C:\\x, ~/x). The look-behind keeps URLs (://)
 // and emails out; the extension list keeps host:port out.
@@ -38,42 +41,84 @@ const PATH = '((?:[A-Za-z]:[\\\\/]|~[\\\\/]|[\\\\/])?(?:[\\w.-]+[\\\\/])*[\\w.-]
 const EDGE = '(?<![\\w:@.\\\\/-])';
 const CITE = new RegExp(EDGE + PATH + ':(\\d+)(?:-(\\d+))?\\b', 'g');
 const CITE_ONE = new RegExp(EDGE + PATH + ':\\d+');
-const NAMED = new RegExp(EDGE + PATH + '(?![\\w:])', 'g');
 
 // Directories never worth searching for a cited file.
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'venv', '__pycache__', 'dist', 'target', '.next']);
-const WALK_LIMIT = 20000;
+const WALK_LIMIT = 400000;
 
 function readStdin() {
   try { return fs.readFileSync(0, 'utf8'); } catch (e) { return ''; }
-}
-
-// The repository root: the nearest directory above cwd holding .git. Paths
-// in a reply are repo-relative, and the session may have started deeper.
-function rootOf(dir) {
-  let d = dir;
-  for (;;) {
-    if (fs.existsSync(path.join(d, '.git'))) return d;
-    const up = path.dirname(d);
-    if (up === d) return dir;
-    d = up;
-  }
 }
 
 function isFile(f) {
   try { return fs.statSync(f).isFile(); } catch (e) { return false; }
 }
 
-// Every file under cwd, once, bounded. Only built when a cited path does not
-// resolve directly: agents cite relative to a subproject as often as to the
-// root. Plain fs calls, no subprocess -- see the note at the top.
+// The nearest directory above dir holding .git: the sub-repository the
+// shell is in, which may be below the project.
+const has = (d, f) => { try { return fs.existsSync(path.join(d, f)); } catch (e) { return false; } };
+
+// The project this session works on. The shell's directory moves (cd into a
+// sub-repository), so cwd alone is not enough. In order:
+//   1. CLAUDE_PROJECT_DIR, which Claude Code sets for every hook
+//   2. the nearest directory above cwd with AGENTS.md and .agents/ (where
+//      leo is). Both, because other tools make a bare ~/.agents too
+//   3. the nearest directory above cwd with .git in it
+//   4. cwd
+const isLeo = (d) => has(d, '.agents') && has(d, 'AGENTS.md');
+function projectRoot(cwd) {
+  const env = process.env.CLAUDE_PROJECT_DIR;
+  if (env && isLeo(env)) return path.resolve(env);
+  let git = null;
+  let d = path.resolve(cwd || process.cwd());
+  for (;;) {
+    if (isLeo(d)) return d;
+    if (!git && has(d, '.git')) git = d;
+    const up = path.dirname(d);
+    if (up === d) break;
+    d = up;
+  }
+  return git || path.resolve(cwd || process.cwd());
+}
+
+function gitRoot(dir) {
+  let d = dir;
+  for (;;) {
+    if (fs.existsSync(path.join(d, '.git'))) return d;
+    const up = path.dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+}
+
+// The agent's scratch directory for this session, where Claude Code keeps
+// the files the agent writes for itself: <tmp>/claude/<hash>/<session>/.
+function scratch(session) {
+  const out = [];
+  if (!session) return out;
+  const base = path.join(os.tmpdir(), 'claude');
+  try {
+    for (const h of fs.readdirSync(base)) {
+      const d = path.join(base, h, String(session));
+      if (fs.existsSync(d)) out.push(d);
+    }
+  } catch (e) { /* none */ }
+  return out;
+}
+
+// Every file under the given directories, once, bounded. Only built when a
+// cited path does not resolve directly: agents cite relative to a
+// sub-project, or by file name alone, as often as from the root.
 let index = null;
-function walk(dir) {
+function walk(dirs) {
   if (index) return index;
   index = [];
-  const stack = [dir];
+  const stack = dirs.slice();
+  const seen = new Set();
   while (stack.length && index.length < WALK_LIMIT) {
     const d = stack.pop();
+    if (seen.has(d)) continue;
+    seen.add(d);
     let ents;
     try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { continue; }
     for (const e of ents) {
@@ -85,18 +130,20 @@ function walk(dir) {
   return index;
 }
 
-function resolve(raw, cwd, root) {
+// Every file the citation could mean. More than one is fine: two copies of
+// a file are common (a fork beside the original), and the citation is good
+// if it is good in any of them.
+function resolve(raw, ctx) {
   let p = raw.replace(/\\/g, '/');
   if (p.startsWith('~/')) p = path.join(os.homedir(), p.slice(2));
-  if (path.isAbsolute(p) || /^[A-Za-z]:\//.test(p)) return isFile(p) ? p : null;
-  for (const base of [cwd, root, path.dirname(root)]) {
+  if (path.isAbsolute(p) || /^[A-Za-z]:\//.test(p)) return isFile(p) ? [p] : [];
+  for (const base of ctx.bases) {
     const f = path.resolve(base, p);
-    if (isFile(f)) return f;
+    if (isFile(f)) return [f];
   }
-  if (p.startsWith('../')) return null;
+  if (p.startsWith('../')) return [];
   const tail = path.sep + path.normalize(p);
-  const hits = walk(cwd).filter((f) => f.endsWith(tail));
-  return hits.length === 1 ? hits[0] : null;
+  return walk(ctx.walkRoots).filter((f) => f.endsWith(tail));
 }
 
 function linesOf(file) {
@@ -109,7 +156,7 @@ function linesOf(file) {
 
 // A quote right after a citation: `path:12` `the code`. Only a separator may
 // sit between them, so "`a.js:2` calls `foo`" is a claim, not a quote.
-const QUOTE = /^`?\s*(?:[—:,-]\s*)?`([^`\n]{3,})`/;
+const QUOTE = /^\s*(?:[—:,-]\s*)?`([^`\n]{3,})`/;
 const squash = (t) => t.replace(/\s+/g, ' ').trim();
 
 // The quote has to be on the cited lines, give or take two: line numbers
@@ -124,30 +171,42 @@ function prose(msg) {
   return msg.replace(/```[\s\S]*?```/g, '');
 }
 
-function check(msg, cwd) {
-  const root = rootOf(cwd);
+function check(msg, cwd, session) {
+  const root = projectRoot(cwd);
+  const git = gitRoot(cwd);
+  const bases = [...new Set([cwd, git, root, git && path.dirname(git), path.dirname(root)].filter(Boolean))];
+  const ctx = { bases, walkRoots: [root, ...(git && !git.startsWith(root) ? [git] : []), ...scratch(session)] };
   const text = prose(msg);
   const problems = [];
-  let cited = 0;
 
   for (const m of text.matchAll(CITE)) {
-    cited++;
     const [ref, p, a, b] = m;
-    const f = resolve(p, cwd, root);
-    if (!f) {
-      problems.push(ref + ': no such file, looked from ' + cwd +
-        '. If it is elsewhere, cite it by a path that works from there (absolute, or ../other/x)');
+    const files = resolve(p, ctx);
+    if (!files.length) {
+      problems.push(ref + ': no such file, looked in ' + root.replace(/\\/g, '/') +
+        '. If it is elsewhere, cite it by its full path');
       continue;
     }
-    const lines = linesOf(f);
-    const n = lines.length;
-    const hi = Math.max(+a, b ? +b : 0);
-    if (+a < 1 || hi > n) { problems.push(ref + ': ' + p + ' has ' + n + ' lines'); continue; }
-    const after = text.slice(m.index + ref.length);
+    // The text after the citation. A citation written as code, `a.js:2`,
+    // ends with the backtick that closes it: drop that, or it reads as the
+    // start of a quote and the words up to the next backtick become one.
+    let after = text.slice(m.index + ref.length);
+    if (text[m.index - 1] === '`' && after[0] === '`') after = after.slice(1);
     const q = QUOTE.exec(after);
-    if (q && !quoteFound(lines, +a, b ? +b : 0, q[1])) {
-      problems.push(ref + ': the quoted `' + q[1] + '` is not on those lines');
+    const hi = Math.max(+a, b ? +b : 0);
+
+    let n = 0, inRange = false, quoted = !q;
+    for (const f of files) {
+      let lines;
+      try { lines = linesOf(f); } catch (e) { continue; }
+      n = Math.max(n, lines.length);
+      if (+a < 1 || hi > lines.length) continue;
+      inRange = true;
+      if (q && quoteFound(lines, +a, b ? +b : 0, q[1])) { quoted = true; break; }
     }
+    if (!inRange) { problems.push(ref + ': ' + p + ' has only ' + n + ' lines'); continue; }
+    if (!quoted) { problems.push(ref + ': the quoted `' + q[1] + '` is not on those lines'); continue; }
+
     // A real line is not yet a relevant line: `src/app.js:2` exists whatever
     // claim it is put beside. "verified" means the lines show it, so a
     // verified claim quotes them, and the check above then proves the quote
@@ -158,19 +217,8 @@ function check(msg, cwd) {
     const before = text.slice(start, m.index);
     const claim = after.split('\n')[0].split(CITE_ONE)[0] + (CITE_ONE.test(before) ? '' : ' ' + before);
     if (!q && /\bverified\b/i.test(claim)) {
-      problems.push(ref + ': marked verified but quotes nothing. Quote the line that shows it: ' +
-        p + ':' + a + ' `<the code on that line>`');
-    }
-  }
-
-  if (cited === 0) {
-    const named = new Set();
-    for (const m of text.matchAll(NAMED)) {
-      if (resolve(m[1], cwd, root)) named.add(m[1]);
-    }
-    if (named.size) {
-      problems.push('names ' + [...named].join(', ') + ' but cites no line. ' +
-        'Every claim about the code needs path:LINE you read this session');
+      problems.push(ref + ': marked verified but quotes nothing. Put a short piece of the line right after the citation: ' +
+        p + ':' + a + ' `<code on that line>` · verified. Or label it inferred or unknown, with the reason');
     }
   }
   return problems;
@@ -188,7 +236,7 @@ function main() {
 
   const cwd = input.cwd || process.cwd();
   const state = counter(input.session_id || 'none');
-  const problems = check(msg, cwd);
+  const problems = check(msg, cwd, input.session_id);
 
   if (!problems.length) {
     try { fs.unlinkSync(state); } catch (e) { /* none */ }
@@ -199,11 +247,11 @@ function main() {
   // stop_hook_active: Codex says this reply is already the retry. Same rule
   // as running out of tries: let it through, and say so.
   if (input.stop_hook_active || n >= MAX_BLOCKS) {
-    // Let it through, but say so. A reply that failed the check and was let
-    // go must not look the same as one that passed.
+    // A reply that failed the check and was let go must not look the same
+    // as one that passed.
     try { fs.unlinkSync(state); } catch (e) { /* none */ }
     process.stdout.write(JSON.stringify({
-      systemMessage: 'evidence check gave up. These citations are still not backed by real lines: ' + problems.join(' | ')
+      systemMessage: 'evidence check gave up. These citations are still wrong: ' + problems.join(' | ')
     }) + '\n');
     return 0;
   }
@@ -211,12 +259,11 @@ function main() {
 
   process.stdout.write(JSON.stringify({
     decision: 'block',
-    reason: 'evidence: this reply makes claims about the code that are not backed by real lines.\n- ' +
+    reason: 'evidence: a citation in this reply does not match the code.\n- ' +
       problems.join('\n- ') +
-      '\nOpen the files, find the actual lines, and cite them as path:LINE. ' +
-      'If you cannot establish something from the code, say it is unknown. Never guess. ' +
+      '\nFix each one: open the file and cite the real line, or say plainly that it is unknown. ' +
       'Do not repeat the reply: the developer has already read it. ' +
-      'Send only the corrected points, each with its citation. ' +
+      'Send only the fixed points, one short line each. ' +
       '(.agents/skills/evidence/SKILL.md)'
   }) + '\n');
   return 0;

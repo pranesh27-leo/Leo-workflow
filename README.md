@@ -8,8 +8,8 @@ npx leo-workflow init
 ```
 
 That is the whole installation. It copies the files and exits. What runs
-afterwards are three small hooks your agent's runtime calls (after a tool
-call, and at the end of a reply); there is no daemon and nothing to keep
+afterwards are two small hooks your agent's runtime calls (after an edit,
+and at the end of a reply); there is no daemon and nothing to keep
 installed.
 
 ## What you get
@@ -21,35 +21,38 @@ installed.
 | `.agents/skills/grill-me/` | interview before building — *Matt Pocock's, adapted* |
 | `.agents/skills/tdd/` | test first, and watch it fail |
 | `.agents/skills/ponytail/` | what you build — *vendored, MIT* |
-| `.agents/skills/humanizer/` | how prose reads — *vendored, MIT* |
+| `.agents/skills/unslop/` | how prose reads: the AI tells to cut — *pstack, MIT, adapted* |
+| `.agents/skills/bro/` | on request: say the last reply again, simpler — *pstack, MIT* |
+| `.agents/skills/principle-fix-root-causes/` · `principle-attack-the-premise/` | debugging: fix where it first went wrong; after two failed fixes, test the assumption — *pstack, MIT* |
+| `.agents/skills/in-your-own-words/` | grill: restate the goal before the questions — *pstack, MIT* |
+| `.agents/skills/why/` | understand: why code is shaped that way, from commits and PRs — *pstack, MIT* |
+| `.agents/skills/principle-prove-it-works/` | review: check the real thing, not a report of it — *pstack, MIT* |
+| `.agents/skills/blast-radius/` · `principle-test-behavior-not-implementation/` | the reviewer: what else the change breaks, proven by a run; tests that check behavior — *pstack, MIT* |
+| `.agents/skills/show-me-your-work/` | the decision log, **mandatory**: a `## Decisions` table in every goal, plan and task, with who decided. A hook sends back a change with no row — *pstack, MIT, adapted* |
 | `.agents/skills/feynman/` | explaining what you do not understand, the way Feynman taught |
 | `.agents/skills/evidence/` | answers about code from the code, cited, never guessed — **every reply** |
 | `.agents/skills/replan/` | change the plan mid-way: stop, show, agree, log |
-| `.agents/skills/points/` | the one reply style: 1–5 points, two lines each, Feynman + STE + humanizer in short form — **every reply** |
+| `.agents/skills/points/` | the one reply style: 1–5 short points in plain words, Feynman + STE + unslop in short form — **every reply** |
 | `.agents/skills/asd-ste100/` | plain, single-meaning English, inside `points`; strict for text a program parses — *vendored, MIT* |
 | `.agents/tools/understand.md` | Understand Anything — a knowledge graph to find where to look |
 | `.agents/hooks/check-evidence.js` | the gate behind `evidence`: citations are real, `verified` claims quote their line |
-| `.agents/hooks/trace.js` | after a tool call: what really ran, written to the goal's `trace.md` |
-| `.agents/hooks/budget.js` | end of a reply: more lines changed than you can read, and it asks for a reading guide |
-| `.agents/agents/leo-reviewer.md` | a read-only reviewer with a fresh context, for the review stage |
+| `.agents/agents/leo-reviewer.md` | a reviewer with a fresh context that reads and runs but never edits, for the review stage |
 | `.claude/settings.json` · `.codex/hooks.json` | the hooks, registered where each agent reads them |
 | `.agents/tools/graph.md` | code graph — call chains, blast radius |
 | `.agents/tools/rtk.md` | terminal output reduction |
 | `.agents/templates/` | goal, plan, task, manifest, review — copied when a stage needs one |
 | `CONTEXT.md` · `ARCHITECTURE.md` · `RULES.md` | the repository's own documents, to fill in |
-| `.claude/skills/*/` · `.claude/agents/` | the same nine skills and the reviewer, where Claude Code reads them |
+| `.claude/skills/*/` · `.claude/agents/` | the same skills and the reviewer, where Claude Code reads them |
 
 Open `AGENTS.md` and fill in the block at the top:
 
 ```
 Mode:  coding       <- coding | debugging | learning | review | exploration
 TDD:   yes          <- yes | no
-Lines: 150          <- the most lines one reply may change
 ```
 
 The mode picks which skills apply. `TDD` picks which build stages the agent
-follows. `Lines` is how much you can read before your next prompt. All three
-are yours to set, and the agent is told never to change them.
+follows. Both are yours to set, and the agent is told never to change them.
 
 **You configure this once and then never mention it again.** "Use ponytail
 here" is not something you should have to type: the mode says ponytail is ON,
@@ -69,10 +72,10 @@ Every reply opens with one status line: the mode, the stage, and only what
 is not the default, such as a skill used on request or a tool it ran
 (`[coding · build · graph]`). The always-on skills are not listed every time.
 
-Then the reply itself is **points**: 1–5 of them, each at most two lines. A
+Then the reply itself is **points**: 1–5 of them, each one or two short sentences. A
 point says what happens before it names it (Feynman), in short active
 sentences that keep every hedge (STE), with no openers, closers or filler
-(humanizer). Ask it to explain or elaborate and you get the long form; the
+(unslop). Ask it to explain or elaborate and you get the long form; the
 next reply is points again.
 
 ## Answers from the code, not from a guess
@@ -86,8 +89,8 @@ Two layers stop that, on every reply, in every mode:
 
 | layer | what it does | can it be skipped? |
 |---|---|---|
-| `evidence` skill, in `AGENTS.md` | read before answering, trace the real path, cite `path:LINE` beside every claim, label it verified / inferred / unknown, try to refute it first | yes, it is advice the model follows |
-| the Stop hook | before a reply reaches you, checks every cited file exists and every cited line is inside it, and that a reply naming a repo file cites a line. Fails, and the reply goes back to the agent | no, the agent runtime runs it |
+| `evidence` skill, in `AGENTS.md` | read before answering, trace the real path, cite the code path (`path:LINE`) under every claim, label it verified, inferred or unknown with the reason, try to refute it first | yes, it is advice the model follows |
+| the Stop hook | before a reply reaches you, checks every cited file exists, every cited line is inside it, and every quote is on its line. Fails, and the reply goes back to the agent. Naming a file without a line is not a failure | no, the agent runtime runs it |
 
 The hook cannot tell whether a claim is *true*. It guarantees the evidence a
 claim points at is *real*, which a made-up explanation is not. It gives up
@@ -95,11 +98,11 @@ after two blocks in a row on one session, so it cannot loop.
 
 A Stop hook runs **after** the reply is on your screen, so a blocked reply
 stays visible. The hook tells the agent to send only the corrected points,
-not the reply again, and the `evidence` skill tells it to cite every file it
-names before it finishes, so the block is rare. Paths are found the ways
-agents write them: relative to the session directory or the repository
-root, into a sibling directory (`../other/x.py`), absolute, with Windows
-backslashes, or relative to a subproject below the session directory.
+not the reply again, so the block is rare. Paths are found the ways agents
+write them: relative to the session directory or the project, into a sibling
+directory (`../other/x.py`), absolute, with Windows backslashes, by file name
+alone anywhere in the project (several git repositories under one folder
+included), or in the agent's own scratch folder.
 
 Claude Code reads `.claude/settings.json`. Codex reads `.codex/hooks.json`,
 and asks you to trust it once with `/hooks`. If either file already existed,
@@ -113,15 +116,13 @@ next prompt, so you send the next prompt without reading, and the code
 becomes something nobody understood. Ask afterwards why it was written that
 way and you get a fluent reason, which is a story about the code and not the
 cause of it: a model's account of its own reasoning is not reliably the
-reasoning. So leo captures the *why* before the code exists, and keeps each
-step small enough to read.
+reasoning. So leo captures the *why* before the code exists.
 
 | what | when | where |
 |---|---|---|
 | **decision lines**: `Approach`, `Rejected`, `Copying` | before each task, before any code | the reply, under `▶ Working on` |
-| **reading budget** | every reply | `Lines:` in `AGENTS.md`; `budget.js` sends a reply over it back for a reading guide |
 | **Source** per hunk: `grill`, `pattern path:LINE` or `default` | manifest | `default` is the honest "no reason from this repo" row, the one to read closely |
-| **trace** | every tool call | `.agents/goals/G<n>/trace.md`, written by the runtime, so the agent's account can be checked |
+| **decision log** | every decision | a `## Decisions` table in each goal, plan and task: what, why, evidence, result, and **Decided by**. `agent` rows are choices you never saw, and the review lists them first |
 | **reading order** and **your understanding** | review | riskiest hunk first; then two or three questions the diff answers, before the green signal |
 | **independent check** | review | `leo-reviewer`, a subagent that never saw the work and cannot edit |
 
@@ -133,9 +134,8 @@ model decides:
 
 | hook | runs | stops |
 |---|---|---|
-| `trace.js` | after a tool call | nothing: it records |
 | `check-evidence.js` | end of a reply | made-up files and lines, quotes not on their line, `verified` with no quote |
-| `budget.js` | end of a reply | a reply that changed more than `Lines:` |
+| `check-decisions.js` | after an edit, end of a reply | a change with no row in a `## Decisions` table; a new goal, plan or task with an empty one. Shows you every decision the agent made without you |
 
 No commit, no install and no reading secrets are standing orders in
 `AGENTS.md`, not hooks: you sometimes want the agent to do them, and you
@@ -217,7 +217,7 @@ The agent is told never to install them — it shows you the command.
 
 MIT.
 
-Four of the nine skills are other people's work. Each is vendored rather
+Most of the skills are other people's work. Each is vendored rather
 than referenced — a stage whose definition lives on someone else's default
 branch can change under you between two sessions — and each ships the licence
 it is used under, in its own directory.
@@ -225,7 +225,10 @@ it is used under, in its own directory.
 | skill | whose | terms |
 |---|---|---|
 | `ponytail` | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | MIT, byte-for-byte |
-| `humanizer` | [blader/humanizer](https://github.com/blader/humanizer) | MIT, byte-for-byte |
+| `unslop` | [cursor/plugins, pstack](https://github.com/cursor/plugins/tree/main/pstack) | MIT, **adapted**: rule 24 ("one hedge at most") removed, because STE keeps every hedge |
+| `show-me-your-work` | [cursor/plugins, pstack](https://github.com/cursor/plugins/tree/main/pstack) | MIT, **adapted**: a table in each goal, plan and task instead of one TSV file, a Decided by column, no transcript audit |
+| `blast-radius` | [cursor/plugins, pstack](https://github.com/cursor/plugins/tree/main/pstack) | MIT, **adapted**: step 6 no longer names pstack's `arena` |
+| `bro`, `in-your-own-words`, `why`, `principle-fix-root-causes`, `principle-attack-the-premise`, `principle-prove-it-works`, `principle-test-behavior-not-implementation` | [cursor/plugins, pstack](https://github.com/cursor/plugins/tree/main/pstack) | MIT, byte-for-byte |
 | `asd-ste100` | [danyuchn/asd-ste100-skill](https://github.com/danyuchn/asd-ste100-skill) | MIT, byte-for-byte, with its rules, examples and linter |
 | `grill-me` | [mattpocock/skills](https://github.com/mattpocock/skills) | MIT, **adapted** |
 
