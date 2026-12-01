@@ -468,6 +468,32 @@ mkdir -p "$E/pkg/sub"; printf 'a\nb\n' > "$E/pkg/sub/mod.py"
 sub_payload=$(node -e 'process.stdout.write(JSON.stringify({hook_event_name:"Stop",cwd:process.argv[1],session_id:"sub"+Date.now(),last_assistant_message:"See `pkg/sub/mod.py:2`."}))' "$E/sub")
 [ "$(verdict "$sub_payload")" = PASS ] \
   && ok "from inside a sub-repository, a file elsewhere in the project is found" || bad "a cd into a sub-repository hid the rest of the project"
+# Claude Code's scratch folder is <tmp>/claude-<uid>/<project>/<session>/ on
+# macOS and Linux, and <tmp>/claude/... elsewhere. A file the agent wrote
+# there, cited by name, is real.
+CCT="$TMP/cctmp"; uid=$(id -u)
+mkdir -p "$CCT/claude-$uid/-proj/scr-uid/scratchpad" "$CCT/claude/-proj/scr-plain/scratchpad"
+printf 'a\nb\n' > "$CCT/claude-$uid/-proj/scr-uid/scratchpad/probe_uid.py"
+printf 'a\nb\n' > "$CCT/claude/-proj/scr-plain/scratchpad/probe_plain.py"
+[ "$(CLAUDE_CODE_TMPDIR="$CCT" verdict "$(payload 'See `probe_uid.py:2`.' scr-uid)")" = PASS ] \
+  && ok "a file in the session's scratch folder (claude-<uid>) is found" || bad "a file in the scratch folder under claude-<uid> was not found"
+[ "$(CLAUDE_CODE_TMPDIR="$CCT" verdict "$(payload 'See `probe_plain.py:2`.' scr-plain)")" = PASS ] \
+  && ok "a file in the session's scratch folder (claude) is found" || bad "a file in the scratch folder under claude was not found"
+[ "$(CLAUDE_CODE_TMPDIR="$CCT" verdict "$(payload 'See `probe_uid.py:2`.' scr-other$RANDOM)")" = BLOCK ] \
+  && ok "another session's scratch folder is not searched" || bad "a file in another session's scratch folder was accepted"
+# No project, shell at ~: searching all of ~ took 10 s for one bad citation.
+FH="$TMP/fakehome"; mkdir -p "$FH/deep/er"; printf 'a\nb\n' > "$FH/deep/er/only_in_home.py"
+home_payload=$(node -e 'process.stdout.write(JSON.stringify({hook_event_name:"Stop",cwd:process.argv[1],session_id:"home"+Date.now(),last_assistant_message:"See `only_in_home.py:2`."}))' "$FH")
+[ "$(HOME="$FH" verdict "$home_payload")" = BLOCK ] \
+  && ok "with no project, the home folder is not searched for a bare file name" || bad "the hook searched the whole home folder"
+[ "$(HOME="$FH" verdict "$(node -e 'process.stdout.write(JSON.stringify({hook_event_name:"Stop",cwd:process.argv[1],session_id:"home2",last_assistant_message:"See `deep/er/only_in_home.py:2`."}))' "$FH")")" = PASS ] \
+  && ok "with no project, a path from ~ still resolves" || bad "a path from the home folder was not found"
+# A sibling whose name starts with the project's (proj2 beside proj) is not inside it.
+SB="$TMP/sib"; mkdir -p "$SB/proj/.agents" "$SB/proj2/.git" "$SB/proj2/src"; : > "$SB/proj/AGENTS.md"
+printf 'a\nb\n' > "$SB/proj2/src/sibling_only.py"
+sib_payload=$(node -e 'process.stdout.write(JSON.stringify({hook_event_name:"Stop",cwd:process.argv[1],session_id:"sib"+Date.now(),last_assistant_message:"See `sibling_only.py:2`."}))' "$SB/proj2")
+[ "$(CLAUDE_PROJECT_DIR="$SB/proj" verdict "$sib_payload")" = PASS ] \
+  && ok "a repository beside the project whose name starts the same is still searched" || bad "proj2 was taken to be inside proj and never searched"
 [ "$(verdict "$(payload 'Pushed. The release is up.')")" = PASS ] \
   && ok "a reply about no code passes" || bad "a reply with no code in it was blocked"
 [ "$(verdict "$(payload 'Open http://localhost:3000 or example.com:443.')")" = PASS ] \

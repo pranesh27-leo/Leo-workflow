@@ -92,17 +92,26 @@ function gitRoot(dir) {
 }
 
 // The agent's scratch directory for this session, where Claude Code keeps
-// the files the agent writes for itself: <tmp>/claude/<hash>/<session>/.
+// the files the agent writes for itself: <tmp>/claude-<uid>/<project>/<session>/
+// on macOS and Linux, <tmp>/claude/<project>/<session>/ elsewhere. <tmp> is
+// /tmp, not os.tmpdir(): on macOS that is $TMPDIR under /var/folders, which
+// Claude Code does not use. CLAUDE_CODE_TMPDIR moves it.
 function scratch(session) {
   const out = [];
   if (!session) return out;
-  const base = path.join(os.tmpdir(), 'claude');
-  try {
-    for (const h of fs.readdirSync(base)) {
-      const d = path.join(base, h, String(session));
-      if (fs.existsSync(d)) out.push(d);
+  const tmps = [process.env.CLAUDE_CODE_TMPDIR, '/tmp', os.tmpdir()].filter(Boolean);
+  const names = ['claude', ...(process.getuid ? ['claude-' + process.getuid()] : [])];
+  for (const t of new Set(tmps)) {
+    for (const n of names) {
+      const base = path.join(t, n);
+      let projects;
+      try { projects = fs.readdirSync(base); } catch (e) { continue; }
+      for (const p of projects) {
+        const d = path.join(base, p, String(session));
+        if (fs.existsSync(d) && !out.includes(d)) out.push(d);
+      }
     }
-  } catch (e) { /* none */ }
+  }
   return out;
 }
 
@@ -175,7 +184,12 @@ function check(msg, cwd, session) {
   const root = projectRoot(cwd);
   const git = gitRoot(cwd);
   const bases = [...new Set([cwd, git, root, git && path.dirname(git), path.dirname(root)].filter(Boolean))];
-  const ctx = { bases, walkRoots: [root, ...(git && !git.startsWith(root) ? [git] : []), ...scratch(session)] };
+  const inside = (d, top) => d === top || d.startsWith(top.endsWith(path.sep) ? top : top + path.sep);
+  // No project found and the shell is at ~ or / : searching that is
+  // hundreds of thousands of files (10 s on an SSD) for one bad citation.
+  const wide = (d) => d === os.homedir() || d === path.parse(d).root;
+  const roots = [root, ...(git && !inside(git, root) ? [git] : [])].filter((d) => !wide(d));
+  const ctx = { bases, walkRoots: [...roots, ...scratch(session)] };
   const text = prose(msg);
   const problems = [];
 

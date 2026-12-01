@@ -96,7 +96,7 @@ Q: *"Does `leo init` overwrite existing files?"*
 Q: *"How does the evidence check find a file cited by name alone?"*
 
 1. It searches every file in the project and keeps those whose path ends with the cited name.
-   `.agents/hooks/check-evidence.js:239` → `.agents/hooks/check-evidence.js:184` → `.agents/hooks/check-evidence.js:146` `f.endsWith(tail)` · verified
+   `.agents/hooks/check-evidence.js:253` → `.agents/hooks/check-evidence.js:198` → `.agents/hooks/check-evidence.js:155` `f.endsWith(tail)` · verified
 2. It still finds the project after the agent changes folder.
    `.agents/hooks/check-evidence.js:70` `process.env.CLAUDE_PROJECT_DIR` · verified
 3. Unknown whether Codex sets that variable.
